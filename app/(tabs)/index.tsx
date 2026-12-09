@@ -26,7 +26,7 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "ex
 import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, DeviceEventEmitter, Easing, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Oswald_500Medium } from "@expo-google-fonts/oswald";
 
@@ -183,6 +183,7 @@ export default function Map() {
   const requireAuth = useRequireAuth();
   const mapboxReady = useMapboxReady();
   const router = useRouter();
+  const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const liquidGlassAvailable = Platform.OS === "ios" && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
   const safeTop = insets.top;
@@ -229,19 +230,44 @@ export default function Map() {
   const [visibleWaterBodyCatchCount, setVisibleWaterBodyCatchCount] = useState(WATER_BODY_CATCH_BATCH_SIZE);
   const waterBodyPreviewRequestRef = useRef(0);
   const waterBodyRequestRef = useRef(0);
-  const waterBodySheetOffset = useRef(new Animated.Value(0)).current;
+  const waterBodySheetOffscreen = useRef(windowHeight);
+  waterBodySheetOffscreen.current = windowHeight;
+  const waterBodySheetOffset = useRef(new Animated.Value(windowHeight)).current;
   const waterBodySheetPanResponder = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+    onPanResponderGrant: () => waterBodySheetOffset.stopAnimation(),
     onPanResponderMove: (_, gesture) => waterBodySheetOffset.setValue(Math.max(0, gesture.dy)),
     onPanResponderRelease: (_, gesture) => {
-      if (gesture.dy > 80) {
-        Animated.timing(waterBodySheetOffset, { toValue: 320, duration: 180, useNativeDriver: true }).start(() => {
+      if (gesture.dy > 80 || gesture.vy > 1) {
+        Animated.timing(waterBodySheetOffset, {
+          toValue: waterBodySheetOffscreen.current,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          if (!finished) return;
           waterBodyPreviewRequestRef.current += 1;
           setWaterBodyPreview(null);
         });
         return;
       }
-      Animated.spring(waterBodySheetOffset, { toValue: 0, useNativeDriver: true }).start();
+      Animated.spring(waterBodySheetOffset, {
+        toValue: 0,
+        velocity: gesture.vy,
+        damping: 28,
+        stiffness: 260,
+        mass: 0.9,
+        useNativeDriver: true,
+      }).start();
+    },
+    onPanResponderTerminate: () => {
+      Animated.spring(waterBodySheetOffset, {
+        toValue: 0,
+        damping: 28,
+        stiffness: 260,
+        mass: 0.9,
+        useNativeDriver: true,
+      }).start();
     },
   })).current;
 
@@ -1085,7 +1111,8 @@ export default function Map() {
     const ids = waterBodyIds(p.water_body_ids, id);
     const requestId = waterBodyPreviewRequestRef.current + 1;
     waterBodyPreviewRequestRef.current = requestId;
-    waterBodySheetOffset.setValue(320);
+    waterBodySheetOffset.stopAnimation();
+    waterBodySheetOffset.setValue(waterBodySheetOffscreen.current);
     setWaterBodyPreview({
       id,
       ids,
@@ -1097,9 +1124,11 @@ export default function Map() {
       country: null,
       isResolvingLocation: true,
     });
-    Animated.timing(waterBodySheetOffset, {
+    Animated.spring(waterBodySheetOffset, {
       toValue: 0,
-      duration: 260,
+      damping: 28,
+      stiffness: 260,
+      mass: 0.9,
       useNativeDriver: true,
     }).start();
     void fetch(
@@ -1479,6 +1508,7 @@ export default function Map() {
       <Modal
         visible={showStyleMenu}
         transparent
+        presentationStyle="overFullScreen"
         animationType="none"
         onRequestClose={() => setShowStyleMenu(false)}
       >
@@ -1629,10 +1659,12 @@ export default function Map() {
               onPress={() => {
                 waterBodyPreviewRequestRef.current += 1;
                 Animated.timing(waterBodySheetOffset, {
-                  toValue: 320,
-                  duration: 180,
+                  toValue: waterBodySheetOffscreen.current,
+                  duration: 220,
+                  easing: Easing.in(Easing.cubic),
                   useNativeDriver: true,
-                }).start(() => {
+                }).start(({ finished }) => {
+                  if (!finished) return;
                   setWaterBodyPreview(null);
                 });
               }}

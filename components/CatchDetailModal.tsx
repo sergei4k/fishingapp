@@ -18,13 +18,17 @@ import { Image as ExpoImage } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, ActivityIndicator, Alert, Dimensions, FlatList, InteractionManager, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import { Animated, ActivityIndicator, Alert, Dimensions, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { Text, TextInput } from "@/components/AppText";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
 
-function CatchPhoto({ uri, onLoadingChange }: { uri: string; onLoadingChange?: (loading: boolean) => void }) {
+function CatchPhoto({ uri, onLoadingChange, onAspectRatioChange }: {
+  uri: string;
+  onLoadingChange?: (loading: boolean) => void;
+  onAspectRatioChange?: (aspectRatio: number) => void;
+}) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,8 +42,12 @@ function CatchPhoto({ uri, onLoadingChange }: { uri: string; onLoadingChange?: (
         placeholder={require("../assets/placeholder.png")}
         cachePolicy="memory-disk"
         transition={120}
-        contentFit="cover"
+        contentFit="contain"
         style={styles.catchPhotoImage}
+        onLoad={(event) => {
+          const { width, height } = event.source;
+          if (width > 0 && height > 0) onAspectRatioChange?.(width / height);
+        }}
         onLoadEnd={() => {
           setLoading(false);
           onLoadingChange?.(false);
@@ -95,6 +103,7 @@ export type EditableFields = {
   removePrimaryPhoto?: boolean;
   photoCatches?: Array<{ species?: string | null; gear?: string | null; length?: string; weight?: string }>;
   location?: { lat: number; lon: number } | null;
+  isPublic?: boolean;
 };
 
 type Props = {
@@ -104,10 +113,9 @@ type Props = {
   onLikeChange?: (catchId: string, delta: number, isLiked: boolean, likeId: string | null) => void;
   onCommentAdded?: (catchId: string) => void;
   onCommentCountSynced?: (catchId: string, count: number) => void;
-  // Owner-only (show edit/delete/public UI when provided)
+  // Owner-only (show edit/delete UI when provided)
   onSave?: (catchId: string, fields: EditableFields) => Promise<void>;
   onDelete?: (catchId: string) => void;
-  onTogglePublic?: (catchId: string, isPublic: boolean) => void;
   onUserPress?: (userId: string) => void;
   onReportCatch?: (catchId: string, userId?: string | null) => void;
   onReportComment?: (commentId: string, userId?: string | null, catchId?: string | null) => void;
@@ -124,7 +132,6 @@ export default function CatchDetailModal({
   onCommentCountSynced,
   onSave,
   onDelete,
-  onTogglePublic,
   onUserPress,
   onReportCatch,
   onReportComment,
@@ -144,6 +151,7 @@ export default function CatchDetailModal({
   const photoCarouselRef = useRef<ScrollView>(null);
   const [photoLoading, setPhotoLoading] = useState(true);
   const [loadedPhotos, setLoadedPhotos] = useState<Record<number, boolean>>({});
+  const [photoAspectRatios, setPhotoAspectRatios] = useState<Record<number, number>>({});
   const [fullscreenPhoto, setFullscreenPhoto] = useState<string | null>(null);
 
   const [likeCount, setLikeCount] = useState(0);
@@ -152,6 +160,8 @@ export default function CatchDetailModal({
   const pendingOps = useRef<Record<string, number>>({});
   const pendingCommentLikeOps = useRef<Record<string, number>>({});
   const likeScale = useRef(new Animated.Value(1)).current;
+  const photoLikeScale = useRef(new Animated.Value(0.4)).current;
+  const photoLikeOpacity = useRef(new Animated.Value(0)).current;
   const photoTapTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [comments, setComments] = useState<any[]>([]);
@@ -173,6 +183,7 @@ export default function CatchDetailModal({
   const [editExtraPhotos, setEditExtraPhotos] = useState<string[]>([]);
   const [editLocation, setEditLocation] = useState<{ lat: number; lon: number } | null>(null);
   const [editLocationPickerVisible, setEditLocationPickerVisible] = useState(false);
+  const [editIsPublic, setEditIsPublic] = useState(true);
   const [editLocationCenter, setEditLocationCenter] = useState<[number, number]>([37.618423, 55.751244]);
   const [editSpeciesModal, setEditSpeciesModal] = useState(false);
   const [editSpeciesTab, setEditSpeciesTab] = useState<SpeciesHabitat>("freshwater");
@@ -261,6 +272,7 @@ export default function CatchDetailModal({
     setPhotoIndex(0);
     setPhotoLoading(true);
     setLoadedPhotos({});
+    setPhotoAspectRatios({});
     setFullscreenPhoto(null);
     setLikeCount(0);
     setIsLiked(false);
@@ -409,6 +421,22 @@ export default function CatchDetailModal({
     ]).start();
   };
 
+  const animatePhotoLike = () => {
+    photoLikeScale.setValue(0.4);
+    photoLikeOpacity.setValue(0);
+    Animated.parallel([
+      Animated.sequence([
+        Animated.spring(photoLikeScale, { toValue: 1.2, useNativeDriver: true, speed: 35, bounciness: 10 }),
+        Animated.spring(photoLikeScale, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6 }),
+      ]),
+      Animated.sequence([
+        Animated.timing(photoLikeOpacity, { toValue: 1, duration: 100, useNativeDriver: true }),
+        Animated.delay(450),
+        Animated.timing(photoLikeOpacity, { toValue: 0, duration: 250, useNativeDriver: true }),
+      ]),
+    ]).start();
+  };
+
   const createLike = async () => {
     if (!item || !user || isLiked) return;
 
@@ -457,7 +485,10 @@ export default function CatchDetailModal({
     if (photoTapTimeout.current) {
       clearTimeout(photoTapTimeout.current);
       photoTapTimeout.current = null;
-      toggleLike();
+      if (isLiked) animatePhotoLike(); else if (requireAuth()) {
+        animatePhotoLike();
+        void createLike();
+      }
       return;
     }
 
@@ -637,6 +668,7 @@ export default function CatchDetailModal({
     const location = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
     setEditLocation(location);
     setEditLocationCenter(location ? [location.lon, location.lat] : [37.618423, 55.751244]);
+    setEditIsPublic(item.isPublic !== false);
     setShowMenu(false);
     setEditing(true);
   };
@@ -680,6 +712,7 @@ export default function CatchDetailModal({
         removePrimaryPhoto: editPrimaryPhotoRemoved,
         photoCatches: editPhotoCatches.map((details, index) => index === photoIndex ? { species: editSpecies, gear: editGear, length: editLength, weight: editWeight } : details),
         location: editLocation,
+        isPublic: editIsPublic,
       });
       setEditing(false);
     } catch {
@@ -809,16 +842,28 @@ export default function CatchDetailModal({
                   }}
                     >
                       {photos.map((uri, i) => (
-                        <View key={i} style={styles.catchPhotoPage}>
+                        <View
+                          key={i}
+                          style={[
+                            styles.catchPhotoPage,
+                            { height: photoAspectRatios[i] ? SCREEN_WIDTH / photoAspectRatios[i] : 280 },
+                          ]}
+                        >
                         <Pressable onPress={() => handlePhotoTap(uri)} style={styles.catchPhotoPressable}>
                           <CatchPhoto
                             uri={uri}
+                            onAspectRatioChange={(aspectRatio) => {
+                              setPhotoAspectRatios((current) => ({ ...current, [i]: aspectRatio }));
+                            }}
                           onLoadingChange={(loading) => {
                             setLoadedPhotos((current) => ({ ...current, [i]: !loading }));
                               if (i === photoIndex) setPhotoLoading(loading);
                             }}
                           />
                         </Pressable>
+                        <Animated.View pointerEvents="none" style={[styles.photoLikeOverlay, { opacity: photoLikeOpacity, transform: [{ scale: photoLikeScale }] }]}>
+                          <Ionicons name="heart" size={88} color="#ffffff" />
+                        </Animated.View>
                     </View>
                   ))}
                 </ScrollView>
@@ -925,6 +970,18 @@ export default function CatchDetailModal({
                     </View>
                     <Ionicons name="chevron-forward" size={14} color="#475569" />
                   </TouchableOpacity>
+                  <View style={styles.publicRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.publicLabel}>{language === "ru" ? "Сделать улов приватным" : "Make this catch private"}</Text>
+                      <Text style={styles.publicSub}>{language === "ru" ? "Этот улов видите только вы" : "Only you can see this catch"}</Text>
+                    </View>
+                    <Switch
+                      value={!editIsPublic}
+                      onValueChange={(isPrivate) => setEditIsPublic(!isPrivate)}
+                      trackColor={{ false: theme.colors.surfaceRaised, true: theme.colors.primaryMuted }}
+                      thumbColor="#ffffff"
+                    />
+                  </View>
                   <TouchableOpacity
                     style={styles.editPickerRow}
                     onPress={() => {
@@ -1092,23 +1149,6 @@ export default function CatchDetailModal({
                 </View>
               </View>
 
-              {onTogglePublic && (
-                <View style={styles.publicRow}>
-                  <View>
-                        <Text style={styles.publicLabel}>{language === "ru" ? "Показывать место на карте" : "Show location on map"}</Text>
-                        <Text style={styles.publicSub}>{language === "ru" ? "Отчёт остаётся видимым в ленте" : "This report stays visible in feeds"}</Text>
-                  </View>
-                  <Switch
-                    value={!!item?.isPublic}
-                    onValueChange={(v) => {
-                      if (item) onTogglePublic(item.id, v);
-                    }}
-                    trackColor={{ false: theme.colors.surfaceRaised, true: theme.colors.primaryMuted }}
-                    thumbColor="#ffffff"
-                  />
-                </View>
-              )}
-
               <View style={styles.modalActions}>
                 {editing ? (
                   <>
@@ -1128,11 +1168,11 @@ export default function CatchDetailModal({
                     onPress={() => {
                       onShowOnMap?.();
                       onClose();
-                      InteractionManager.runAfterInteractions(() => {
-                              router.push({
-                                pathname: "/",
-                                params: { focusLat: item.lat, focusLon: item.lon, catchId: item.id },
-                              });
+                      requestIdleCallback(() => {
+                        router.push({
+                          pathname: "/",
+                          params: { focusLat: item.lat, focusLon: item.lon, catchId: item.id },
+                        });
                       });
                     }}
                   >
@@ -1150,7 +1190,7 @@ export default function CatchDetailModal({
           </ScrollView>
         </KeyboardAvoidingView>
 
-            <Modal visible={!!fullscreenPhoto} transparent animationType="fade" onRequestClose={() => setFullscreenPhoto(null)}>
+            <Modal visible={!!fullscreenPhoto} transparent presentationStyle="overFullScreen" animationType="fade" onRequestClose={() => setFullscreenPhoto(null)}>
           <View style={styles.fullscreenBackdrop}>
             {fullscreenPhoto ? <ExpoImage source={{ uri: fullscreenPhoto }} contentFit="contain" style={styles.fullscreenImage} /> : null}
             <TouchableOpacity
@@ -1364,6 +1404,7 @@ const styles = StyleSheet.create({
   photoCarouselArrowRight: { right: 10 },
   catchPhotoPage: { width: SCREEN_WIDTH, height: 280 },
   catchPhotoPressable: { flex: 1 },
+  photoLikeOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
   catchPhoto: { flex: 1, backgroundColor: theme.colors.surface, overflow: "hidden" },
   catchPhotoImage: { width: "100%", height: "100%" },
   catchPhotoLoader: {

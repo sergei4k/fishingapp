@@ -950,6 +950,7 @@ export default function Settings() {
       <Modal
         visible={languageModalVisible}
         transparent
+        presentationStyle="overFullScreen"
         animationType="fade"
         onRequestClose={() => setLanguageModalVisible(false)}
       >

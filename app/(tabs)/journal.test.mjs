@@ -33,10 +33,39 @@ test("journal species appear in three-column rows", () => {
   assert.match(source, /speciesRow: \{[^}]*width: "33\.333%"/);
 });
 
+test("journal shows each species catch count in a compact box below its name", () => {
+  assert.match(source, /speciesCatchCount/);
+  assert.match(source, /!!group\.catches\.length && <Text style=\{styles\.speciesCatchCount\}/);
+  assert.doesNotMatch(source, /speciesCount: \{[^}]*borderRadius: 11/);
+});
+
+test("dangerous species show their safety warning inline in the species page", () => {
+  assert.match(source, /getJournalWarning/);
+  assert.match(source, /name="warning"/);
+  assert.match(source, /selectedSpeciesWarning/);
+  assert.match(source, /style=\{styles\.warningBox\}/);
+  assert.match(source, /<Text style=\{styles\.warningText\}>\{selectedSpeciesWarning\}<\/Text>/);
+  assert.doesNotMatch(source, /showSpeciesWarning/);
+  assert.doesNotMatch(source, /Warning: \$\{group\.label\}/);
+});
+
 test("journal caught-only filter excludes uncaught species", () => {
   assert.match(source, /caughtOnly/);
   assert.match(source, /visibleGroups/);
   assert.match(source, /Только пойманные|Caught only/);
+});
+
+test("journal can sort species by most catches first", () => {
+  assert.match(source, /const \[sortByCatchCount, setSortByCatchCount\] = useState\(false\)/);
+  assert.match(source, /sortByCatchCount\s*\?\s*b\.catches\.length - a\.catches\.length/);
+  assert.match(source, /Most caught|Чаще всего пойманы/);
+});
+
+test("journal lets users search species by common or scientific name", () => {
+  assert.match(source, /speciesSearch/);
+  assert.match(source, /speciesSearchInput/);
+  assert.match(source, /group\.scientificName\.toLowerCase\(\)\.includes/);
+  assert.match(source, /group\.label\.toLowerCase\(\)\.includes/);
 });
 
 test("journal catch records open the catch detail modal", () => {
@@ -77,8 +106,25 @@ test("species detail renders its journal reference blurb", () => {
   assert.match(source, /WHERE TO FIND IT · DIET · HOW TO FISH/);
 });
 
+test("species detail does not render a geographic range map", () => {
+  assert.doesNotMatch(source, /SpeciesRangeMap/);
+});
+
 test("species detail displays a typical adult length", () => {
   assert.match(source, /getTypicalAdultSizeCm/);
-  assert.match(source, /Typical adult length/);
+  assert.match(source, /Length: \$\{selectedSpeciesSize\} cm/);
   assert.match(source, /styles\.fishstats/);
+});
+
+test("species detail displays a typical adult weight", () => {
+  assert.match(source, /getTypicalAdultWeightKg/);
+  assert.match(source, /Weight: \$\{selectedSpeciesWeight\} kg/);
+});
+
+test("species detail ranks the lures recorded on its catches", () => {
+  assert.match(source, /getGearOptions/);
+  assert.match(source, /category === "lure"/);
+  assert.match(source, /topLures/);
+  assert.match(source, /TOP LURES|ЛУЧШИЕ ПРИМАНКИ/);
+  assert.match(source, /topLure\.count/);
 });

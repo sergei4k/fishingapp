@@ -27,5 +27,5 @@ test("both profile views wire their avatar to the preview", () => {
   assert.match(profileSource, /<AvatarPreviewModal[\s\S]*?uri=\{ownAvatarUri\}/);
   assert.match(socialSource, /import AvatarPreviewModal from "@\/components\/AvatarPreviewModal"/);
   assert.match(socialSource, /<AvatarPreviewModal[\s\S]*?uri=\{selectedAvatarUri\}/);
-  assert.match(socialSource, /<AvatarPreviewModal[\s\S]*?<\/SafeAreaView>\s*<\/Modal>\s*<CatchDetailModal/);
+  assert.match(socialSource, /<AvatarPreviewModal[\s\S]*?<\/SafeAreaView>\s*<\/Modal>\s*\{renderCatchDetail\(\)\}/);
 });

@@ -14,7 +14,7 @@ export default function AvatarPreviewModal({ visible, uri, onClose }: AvatarPrev
   const imageUri = uri ?? undefined;
 
   return (
-    <Modal visible={visible && !!uri} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible && !!uri} transparent presentationStyle="overFullScreen" animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Image source={{ uri: imageUri }} contentFit="contain" style={styles.image} />
         <TouchableOpacity

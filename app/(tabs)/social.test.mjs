@@ -8,7 +8,14 @@ test("following feed loads catches one page at a time", () => {
   const loadFeed = source.match(/const loadFeed = [\s\S]*?\n  \};/)?.[0] ?? "";
 
   assert.match(loadFeed, /getList\(page, PAGE_SIZE,/);
+  assert.match(loadFeed, /is_public = true/);
   assert.doesNotMatch(loadFeed, /getFullList\(/);
+});
+
+test("discover excludes private catches and realtime removes them from public lists", () => {
+  const loadDiscover = source.match(/const loadDiscover = useCallback\(async \(page: number\) =>[\s\S]*?\n  \}, \[blockedUserIdSet, user\?\.id\]\);/)?.[0] ?? "";
+  assert.match(loadDiscover, /filter: "is_public = true"/);
+  assert.match(source, /if \(updated\.is_public === false\) \{\s*const remove = \(items: CatchItem\[\]\) => items\.filter\(\(c\) => c\.id !== catchId\);\s*setDiscoverItems\(remove\);\s*setFeedItems\(remove\);\s*setUserCatches\(remove\);/);
 });
 
 test("feed enrichment fetches dependent data concurrently", () => {
@@ -25,6 +32,7 @@ test("catch enrichment still returns catches when optional social metadata fails
 
 test("new public catches are inserted into live social lists", () => {
   assert.match(source, /if \(e\.action === "create"\) \{/);
+  assert.match(source, /if \(created\.is_public !== true\) return;/);
   assert.match(source, /void enrichCatches\(\[created\], user\?\.id\)/);
   assert.match(source, /setDiscoverItems\(prependIfMissing\)/);
   assert.match(source, /setFeedItems\(prependIfMissing\)/);

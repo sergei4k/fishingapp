@@ -128,6 +128,13 @@ test("water body sheet shows loading feedback while catches are fetched", () => 
   assert.match(source, /<ImageWithLoader/);
 });
 
+test("water body sheet uses smooth native-driven spring and dismiss animations", () => {
+  assert.match(source, /Animated\.spring\(waterBodySheetOffset, \{[\s\S]*?damping:\s*28,[\s\S]*?useNativeDriver:\s*true/);
+  assert.match(source, /velocity:\s*gesture\.vy/);
+  assert.match(source, /Easing\.in\(Easing\.cubic\)/);
+  assert.match(source, /waterBodySheetOffscreen\.current/);
+});
+
 test("water body thumbnails load in batches", () => {
   assert.match(source, /const WATER_BODY_CATCH_BATCH_SIZE = 9;/);
   assert.match(source, /waterBodySheetCatches\.slice\(0, visibleWaterBodyCatchCount\)/);

@@ -366,6 +366,7 @@ export default function Profile() {
       });
       fields.extraPhotos!.forEach((uri) => formData.append('images+', new File(uri)));
       if (fields.photoCatches) formData.append('photo_catches', JSON.stringify(fields.photoCatches));
+      if (fields.isPublic !== undefined) formData.append('is_public', String(fields.isPublic));
       const record = await pb.collection('catches').update(catchId, formData);
       extraPhotos = record.images.map((filename: string) => pb.files.getURL(record, filename));
     } else {
@@ -380,6 +381,7 @@ export default function Profile() {
         water_body_id: waterBodyId ?? '',
         water_body_name: waterBodyName ?? '',
         photo_catches: fields.photoCatches ?? selectedCatch.photoCatches,
+        is_public: fields.isPublic ?? selectedCatch.isPublic,
       };
       if (fields.location) {
         await pb.collection('catches').update(catchId, update);
@@ -405,34 +407,11 @@ export default function Profile() {
       lon: fields.location?.lon ?? selectedCatch.lon,
       waterBodyId,
       waterBodyName,
+      isPublic: fields.isPublic ?? selectedCatch.isPublic,
     };
     await updateCatch(catchId, updatedItem);
     setSelectedCatch(updatedItem);
     await load({ force: true });
-  };
-
-  const handleTogglePublic = async (catchId: string, value: boolean) => {
-    if (!selectedCatch) return;
-    const updated = value ? { ...selectedCatch, isPublic: true } : {
-      ...selectedCatch,
-      isPublic: false,
-      lat: null,
-      lon: null,
-      waterBodyId: undefined,
-      waterBodyName: undefined,
-    };
-    setSelectedCatch(updated);
-    await updateCatch(catchId, updated);
-    try {
-      await pb.collection("catches").update(catchId, value ? { is_public: true } : {
-        is_public: true,
-        lat: null,
-        lon: null,
-        water_body_id: "",
-        water_body_name: "",
-      });
-    } catch (_) {}
-    await load();
   };
 
   const renderItem = ({ item }: { item: CatchWithExtras }) => (
@@ -672,7 +651,7 @@ export default function Profile() {
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <FlatList
         data={displayedCatches}
-        numColumns={2}
+        numColumns={3}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
         columnWrapperStyle={styles.catchGridRow}
@@ -859,7 +838,6 @@ export default function Profile() {
         }}
         onSave={handleSave}
         onDelete={handleDelete}
-        onTogglePublic={handleTogglePublic}
       />
       <AvatarPreviewModal
         visible={avatarPreviewVisible}
@@ -1100,10 +1078,10 @@ const styles = StyleSheet.create({
   catchGridCell: { flex: 1, minWidth: 0 },
   catchGridItem: { overflow: "hidden", backgroundColor: theme.colors.surface },
   catchGridPhoto: { width: "100%", aspectRatio: 1 },
-  catchGridOverlay: { position: "absolute", left: 0, right: 105, bottom: 0, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 4, borderTopRightRadius: 12, backgroundColor: "rgba(7, 24, 40, 0.66)" },
+  catchGridOverlay: { position: "absolute", left: 0, bottom: 0, paddingHorizontal: 5, paddingVertical: 3, borderTopRightRadius: 8, backgroundColor: "rgba(7, 24, 40, 0.72)" },
   catchGridSpecies: { color: "#ffffff", fontSize: 13, fontWeight: "700" },
-  catchGridMetaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 },
-  catchGridDate: { color: "#cbd5e1", fontSize: 11.5 },
+  catchGridMetaRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  catchGridDate: { color: "#ffffff", fontSize: 9, fontWeight: "600" },
   info: { flex: 1 },
   species: { color: "#94a3b8", fontSize: 13, fontWeight: "600", marginTop: 3 },
   gearRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, alignSelf: "flex-start" },

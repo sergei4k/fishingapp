@@ -4,6 +4,12 @@ import test from "node:test";
 
 const source = readFileSync(new URL("./profile.tsx", import.meta.url), "utf8");
 
+test("saving catch edits persists full catch privacy without clearing its location", () => {
+  assert.match(source, /is_public: fields\.isPublic \?\? selectedCatch\.isPublic/);
+  assert.match(source, /isPublic: fields\.isPublic \?\? selectedCatch\.isPublic/);
+  assert.doesNotMatch(source, /const handleTogglePublic/);
+});
+
 test("profile preserves its circular overlapping avatar", () => {
   assert.match(source, /profileAvatar:\s*\{[\s\S]*?width:\s*110,[\s\S]*?height:\s*110,[\s\S]*?borderRadius:\s*60,/);
 });

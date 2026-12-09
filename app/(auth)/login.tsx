@@ -263,7 +263,7 @@ export default function Login() {
 
             </View>
 
-            <Modal visible={forgotVisible} transparent animationType="fade" onRequestClose={() => setForgotVisible(false)}>
+            <Modal visible={forgotVisible} transparent presentationStyle="overFullScreen" animationType="fade" onRequestClose={() => setForgotVisible(false)}>
               <View style={styles.modalOverlay}>
                 <View style={styles.modalBox}>
                   <Text style={styles.modalTitle}>{t('resetPassword')}</Text>

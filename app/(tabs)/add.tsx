@@ -610,7 +610,6 @@ export default function Add() {
         detectWaterBody(coords.lat, coords.lon);
       } else {
         setImageCoords(null);
-        setIsPublic(false);
       }
     } catch (error: any) {
       console.error("Picker/EXIF error:", error);
@@ -810,9 +809,9 @@ export default function Add() {
     try {
       const lat = imageCoords?.lat ?? null;
       const lon = imageCoords?.lon ?? null;
-      const shareLocation = isPublic && lat != null && lon != null;
-      const savedLat = shareLocation ? lat : null;
-      const savedLon = shareLocation ? lon : null;
+      const hasLocation = lat != null && lon != null;
+      const savedLat = lat;
+      const savedLon = lon;
 
       const photoUris = [image, ...extraPhotos].filter(Boolean) as string[];
       const rodLabel = getTackleCatchLabel(selectedRod);
@@ -847,10 +846,10 @@ export default function Add() {
           formData.append('species', primaryPhotoCatch.species ?? '');
           if (savedLat != null) formData.append('lat', String(savedLat));
           if (savedLon != null) formData.append('lon', String(savedLon));
-          if (shareLocation && waterBody?.id) {
+          if (hasLocation && waterBody?.id) {
             formData.append('water_body_id', waterBody.id);
           }
-          if (shareLocation && waterBody) {
+          if (hasLocation && waterBody) {
             formData.append('water_body_name', waterBody.name);
           }
           formData.append('description', description || '');
@@ -861,7 +860,7 @@ export default function Add() {
           if (lengthNum != null) formData.append('length_cm', String(lengthNum));
           if (weightNum != null) formData.append('weight_kg', String(weightNum));
           formData.append('created_at', String(createdAt));
-          formData.append('is_public', 'true');
+          formData.append('is_public', String(isPublic));
 
           if (uploadImage) {
             formData.append('image', new File(uploadImage));
@@ -950,9 +949,9 @@ export default function Add() {
         date: new Date(createdAt).toISOString(),
         lat: savedLat,
         lon: savedLon,
-        waterBodyId: shareLocation ? waterBody?.id : undefined,
-        waterBodyName: shareLocation ? waterBody?.name : undefined,
-        isPublic: true,
+        waterBodyId: hasLocation ? waterBody?.id : undefined,
+        waterBodyName: hasLocation ? waterBody?.name : undefined,
+        isPublic,
         pendingSync: savedOffline,
       });
 
@@ -960,8 +959,8 @@ export default function Add() {
         sync_status: savedOffline ? "queued" : "synced",
         photo_count: photoUris.length,
         has_species: Boolean(primaryPhotoCatch.species),
-        has_location: Boolean(shareLocation),
-        has_water_body: Boolean(shareLocation && waterBody?.id),
+        has_location: hasLocation,
+        has_water_body: Boolean(hasLocation && waterBody?.id),
       });
       posthogLog.info('catch_saved_locally', {
         sync_status: savedOffline ? 'queued' : 'synced',
@@ -1256,6 +1255,15 @@ export default function Add() {
                     ) : gData ? (
                       <Ionicons name={GEAR_CATEGORY_ICON[gData.category] as any} size={38} color={GEAR_CATEGORY_COLOR[gData.category]} />
                     ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={language === "ru" ? "Удалить выбранную снасть" : "Remove selected gear"}
+                      onPress={() => setSelectedGear(null)}
+                      style={styles.removeSelectedGear}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="close-circle" size={24} color="#ffffff" />
+                    </Pressable>
                   </View>
                 );
               })()}
@@ -1334,17 +1342,16 @@ export default function Add() {
               </TouchableOpacity>
             </View>
           )}
-          <View style={[styles.publicRow, !imageCoords && styles.publicRowDisabled]}>
+          <View style={styles.publicRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.publicLabel}>{language === "ru" ? "Показывать место на карте" : "Show location on map"}</Text>
+              <Text style={styles.publicLabel}>{language === "ru" ? "Сделать улов приватным" : "Make this catch private"}</Text>
               <Text style={styles.publicSub}>
-                {!imageCoords ? t("noCoordsPrivateNote") : (language === "ru" ? "Отчёт всегда виден в ленте" : "Your report always appears in feeds")}
+                {language === "ru" ? "Этот улов видите только вы" : "Only you can see this catch"}
               </Text>
             </View>
             <Switch
-              value={!!imageCoords && isPublic}
-              onValueChange={setIsPublic}
-              disabled={!imageCoords}
+              value={!isPublic}
+              onValueChange={(isPrivate) => setIsPublic(!isPrivate)}
               trackColor={{ false: theme.colors.surfaceRaised, true: theme.colors.primaryMuted }}
               thumbColor="#ffffff"
             />
@@ -1412,6 +1419,7 @@ export default function Add() {
             visible={waterBodyNameModalVisible}
             animationType="fade"
             transparent
+            presentationStyle="overFullScreen"
             onRequestClose={() => setWaterBodyNameModalVisible(false)}
           >
             <View style={styles.nameWaterBodyOverlay}>
@@ -1831,7 +1839,6 @@ const styles = StyleSheet.create({
   locationSearchResultSub: { color: "#94a3b8", fontSize: 12, marginTop: 2 },
   locationMapLoading: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "rgba(7, 28, 48, 0.7)" },
   locationMapLoadingText: { color: "#ffffff", fontSize: 13 },
-  publicRowDisabled: { opacity: 0.5 },
   selectedPreviewBox: {
     width: 96, height: 90,
     backgroundColor: "#071c30", borderRadius: 12,
@@ -1840,6 +1847,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   selectedPreviewImg: { width: 84, height: 64 },
+  removeSelectedGear: { position: "absolute", top: 2, right: 2, width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: "#071c30" },
   previewDivider: { width: 1.5, height: 72, backgroundColor: "#2d6a99", marginRight: 10 },
   addScreenHeader: { width: "100%", alignItems: "flex-end", marginBottom: 4 },
   closeBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

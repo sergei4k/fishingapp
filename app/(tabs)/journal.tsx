@@ -2,17 +2,18 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StatusBar, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeInRight, useReducedMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Text } from "@/components/AppText";
-import { getJournalDescription, getTypicalAdultSizeCm } from "@/assets/journaldesc";
+import { getJournalDescription, getJournalWarning, getTypicalAdultSizeCm, getTypicalAdultWeightKg } from "@/assets/journaldesc";
 import { useAuth } from "@/lib/auth";
 import { parseBadges } from "@/lib/badges";
 import { useLanguage } from "@/lib/language";
 import { parsePhotoCatches } from "@/lib/photoCatches";
 import { getSpeciesOptions } from "@/lib/species";
+import { getGearOptions } from "@/lib/gear";
 import speciesPhotos from "@/lib/speciesPhotos";
 import { getCatches, type CatchItem } from "@/lib/storage";
 import CatchDetailModal, { type CatchDetail } from "@/components/CatchDetailModal";
@@ -31,6 +32,8 @@ export default function Journal() {
   const [loading, setLoading] = useState(true);
   const [chapter, setChapter] = useState<Chapter>("index");
   const [caughtOnly, setCaughtOnly] = useState(false);
+  const [sortByCatchCount, setSortByCatchCount] = useState(false);
+  const [speciesSearch, setSpeciesSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [detailCatch, setDetailCatch] = useState<CatchDetail | null>(null);
 
@@ -70,8 +73,33 @@ export default function Journal() {
   const selectedGroup = groups.find((group) => group.id === selected);
   const selectedSpeciesArt = selectedGroup ? speciesPhotos[selectedGroup.id] : undefined;
   const selectedSpeciesDescription = getJournalDescription(selectedGroup?.id, language);
+  const selectedSpeciesWarning = getJournalWarning(selectedGroup?.id, language);
   const selectedSpeciesSize = getTypicalAdultSizeCm(selectedGroup?.id);
-  const visibleGroups = groups.filter((group) => (chapter === "index" || group.habitat === chapter) && (!caughtOnly || group.catches.length > 0));
+  const selectedSpeciesWeight = getTypicalAdultWeightKg(selectedGroup?.id);
+  const topLures = useMemo(() => {
+    if (!selectedGroup) return [];
+    const lureOptions = getGearOptions(language).filter((gear) => gear.category === "lure");
+    const counts = new Map<string, number>();
+    for (const item of selectedGroup.catches) {
+      const gearId = item.gear ?? item.gear_id ?? item.gearId;
+      if (typeof gearId === "string" && lureOptions.some((gear) => gear.id === gearId)) {
+        counts.set(gearId, (counts.get(gearId) ?? 0) + 1);
+      }
+    }
+    return lureOptions
+      .filter((gear) => counts.has(gear.id))
+      .map((gear) => ({ ...gear, count: counts.get(gear.id) ?? 0 }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 5);
+  }, [selectedGroup, language]);
+  const searchTerm = speciesSearch.trim().toLowerCase();
+  const visibleGroups = groups.filter((group) =>
+    (chapter === "index" || group.habitat === chapter)
+    && (!caughtOnly || group.catches.length > 0)
+    && (!searchTerm || group.label.toLowerCase().includes(searchTerm) || group.scientificName.toLowerCase().includes(searchTerm))
+  ).sort((a, b) => sortByCatchCount
+    ? b.catches.length - a.catches.length || a.label.localeCompare(b.label, language === "ru" ? "ru" : "en")
+    : a.label.localeCompare(b.label, language === "ru" ? "ru" : "en"));
   const goBack = useCallback(() => {
     if (selected) { setSelected(null); return true; }
     if (chapter !== "index") { setChapter("index"); return true; }
@@ -89,7 +117,6 @@ export default function Journal() {
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(ru ? "ru-RU" : "en-US", { day: "numeric", month: "short", year: "numeric" });
   };
   const countLabel = (count: number) => ru ? `Поймано: ${count}` : `${count} ${count === 1 ? "catch" : "catches"}`;
-
   function toCatchDetail(item: CatchItem): CatchDetail {
     return {
       id: item.id,
@@ -132,21 +159,39 @@ export default function Journal() {
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageContent}>
             {loading ? <ActivityIndicator color="#665a43" style={styles.loader} /> : selectedGroup ? (
               <>
-                <Text style={styles.heading}>{selectedGroup.label}</Text>
+                <View style={styles.detailHeading}>
+                  <Text style={styles.heading}>{selectedGroup.label}</Text>
+                </View>
                 {!!selectedGroup.scientificName && <Text style={styles.scientific}>{selectedGroup.scientificName}</Text>}
                 {selectedSpeciesArt && <Image source={selectedSpeciesArt} style={styles.selectedSpeciesArt} contentFit="contain" accessibilityLabel={selectedGroup.label} />}
                 {selectedSpeciesDescription && <>
                   <Text style={styles.speciesDescriptionLabel}>{ru ? "ГДЕ ИСКАТЬ · ЧЕМ ПИТАЕТСЯ · КАК ЛОВИТЬ" : "WHERE TO FIND IT · DIET · HOW TO FISH"}</Text>
                   <Text style={styles.speciesDescriptionText}>{selectedSpeciesDescription}</Text>
+
+                  {!!selectedSpeciesWarning && (
+                  <View style={styles.warningBox}>
+                    <Ionicons name="warning" size={17} color="#9d4c32" />
+                    <Text style={styles.warningText}>{selectedSpeciesWarning}</Text>
+                  </View>
+                )}
+                
                   {selectedSpeciesSize && <Text style={styles.fishstats}>{ru ? `Длина: ${selectedSpeciesSize} см` : `Length: ${selectedSpeciesSize} cm`}</Text>
                   }
                 </>}
-                <Text style={styles.fishstats}>{ru ? `Вес: ${selectedSpeciesSize} см` : `Weight: ${selectedSpeciesSize} cm`}</Text>
-
+                {selectedSpeciesWeight && <Text style={styles.fishstats}>{ru ? `Вес: ${selectedSpeciesWeight} кг` : `Weight: ${selectedSpeciesWeight} kg`}</Text>}
+                
+                
+                <Text style={styles.sectionLabel}>{ru ? "ЛУЧШИЕ ПРИМАНКИ" : "TOP LURES"}</Text>
+                {topLures.length ? topLures.map((topLure) => (
+                  <View key={topLure.id} style={styles.lureRow} accessibilityLabel={`${topLure.label}: ${topLure.count}`}>
+                    <Text style={styles.lureName}>{topLure.label}</Text>
+                    <Text style={styles.lureCount}>{topLure.count}</Text>
+                  </View>
+                )) : <Text style={styles.empty}>{ru ? "Добавьте приманку к улову, чтобы увидеть статистику." : "Add a lure to a catch to see its stats."}</Text>}
                 <View style={styles.rule} />
                 <Text style={styles.body}>{selectedGroup.catches.length ? countLabel(selectedGroup.catches.length) : (ru ? "Этот вид ещё не пойман." : "This species has not been caught yet.")}</Text>
                 <Text style={styles.sectionLabel}>{ru ? "ЗАПИСИ ОБ УЛОВАХ" : "CATCH RECORDS"}</Text>
-                {!selectedGroup.catches.length && <Text style={styles.empty}>{ru ? "Поймайте этого представителя, чтобы добавить первую запись." : "Catch one to add the first record to this page."}</Text>}
+                {!selectedGroup.catches.length && <Text style={styles.empty}>{ru ? "Поймайте представителя этого вида, чтобы добавить первую запись." : "Catch one to add the first record to this page."}</Text>}
                 {selectedGroup.catches.map((item) => (
                   <Pressable key={item.id} accessibilityRole="button" onPress={() => openDetail(item)} style={styles.record}>
                     {imageUri(item) ? <Image source={{ uri: imageUri(item) }} style={styles.recordPhoto} contentFit="cover" /> : <View style={[styles.recordPhoto, styles.photoEmpty]}><Ionicons name="image-outline" size={22} color="#81765f" /></View>}
@@ -156,6 +201,19 @@ export default function Journal() {
               </>
             ) : (
               <>
+                <View style={styles.speciesSearch}>
+                  <Ionicons name="search" size={18} color="#82745d" />
+                  <TextInput
+                    accessibilityLabel={ru ? "Поиск по названию рыбы" : "Search fish by name"}
+                    placeholder={ru ? "Найти рыбу" : "Search fish"}
+                    placeholderTextColor="#948873"
+                    value={speciesSearch}
+                    onChangeText={setSpeciesSearch}
+                    returnKeyType="search"
+                    style={styles.speciesSearchInput}
+                  />
+                  {!!speciesSearch && <Pressable accessibilityRole="button" accessibilityLabel={ru ? "Очистить поиск" : "Clear search"} onPress={() => setSpeciesSearch("")} hitSlop={8}><Ionicons name="close-circle" size={18} color="#82745d" /></Pressable>}
+                </View>
                 <View style={styles.stats}><View><Text style={styles.statNumber}>{visibleGroups.length}</Text><Text style={styles.statLabel}>{ru ? "ВИДОВ" : "SPECIES"}</Text></View><View style={styles.statDivider} /><View><Text style={styles.statNumber}>{catches.length}</Text><Text style={styles.statLabel}>{ru ? "ПОЙМАНО" : "CAUGHT"}</Text></View></View>
                 <Text style={styles.sectionLabel}>{ru ? "КОЛЛЕКЦИЯ ВИДОВ" : "SPECIES COLLECTION"}</Text>
                 <View style={styles.filters}>
@@ -167,6 +225,9 @@ export default function Journal() {
                   <Pressable key="caughtOnly" accessibilityRole="button" accessibilityState={{ selected: caughtOnly }} onPress={() => setCaughtOnly(!caughtOnly)} style={[styles.filter, caughtOnly && styles.filterSelected]}>
                     <Text style={[styles.filterText, caughtOnly && styles.filterTextSelected]}>{ru ? "Только пойманные" : "Caught only"}</Text>
                   </Pressable>
+                  <Pressable key="sortByCatchCount" accessibilityRole="button" accessibilityState={{ selected: sortByCatchCount }} onPress={() => setSortByCatchCount((value) => !value)} style={[styles.filter, sortByCatchCount && styles.filterSelected]}>
+                    <Text style={[styles.filterText, sortByCatchCount && styles.filterTextSelected]}>{sortByCatchCount ? (ru ? "По количеству" : "Most caught") : (ru ? "А–Я" : "A–Z")}</Text>
+                  </Pressable>
                 </View>
                 <View style={styles.speciesGrid}>
                 {visibleGroups.map((group) => {
@@ -175,13 +236,17 @@ export default function Journal() {
                   const hasSilhouette = art && group.id !== "atlantic_wolffish";
                    return <Pressable key={group.id} accessibilityRole="button" accessibilityState={{ disabled: false }} accessibilityLabel={`${group.label}, ${caught ? countLabel(group.catches.length) : (ru ? "ещё не пойман" : "not caught yet")}`} accessibilityHint={caught ? undefined : (ru ? "Открыть информацию о виде" : "Open species details")} onPress={() => setSelected(group.id)} style={styles.speciesRow}>
                     <View style={styles.speciesArt}>{hasSilhouette || (art && caught) ? <Image source={art} style={[styles.fishImage, !caught && { tintColor: "#817b6e", opacity: 0.62 }]} contentFit="contain" /> : <Ionicons name="fish" size={36} color={caught ? "#716247" : "#a19a8c"} />}</View>
-                    <Text style={[styles.speciesName, !caught && styles.uncaughtText]} numberOfLines={2}>{group.label}</Text><Text style={styles.speciesStatus}>{caught ? countLabel(group.catches.length) : (ru ? "Не пойман" : "Not caught")}</Text>
+                       <View style={styles.speciesNameRow}>
+                         <Text style={[styles.speciesName, !caught && styles.uncaughtText]} numberOfLines={2}>{group.label}</Text>
+                       </View>
+                       {!!group.catches.length && <Text style={styles.speciesCatchCount} accessibilityLabel={countLabel(group.catches.length)}>{countLabel(group.catches.length)}</Text>}
+                       {!caught && <Text style={styles.speciesStatus}>{ru ? "Не пойман" : "Not caught"}</Text>}
                   </Pressable>;
                 })}
                 </View>
               </>
             )}
-            <View style={styles.footer}><View style={styles.footerLine} /><Text style={styles.footerText}>{ru ? "ВАШ ЛИЧНЫЙ ДНЕВНИК" : "A PERSONAL FIELD JOURNAL"}</Text><View style={styles.footerLine} /></View>
+
           </ScrollView>
         </Animated.View>
       </View>
@@ -204,25 +269,35 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#eee5d1", overflow: "hidden" },
   pageContent: { flexGrow: 1, paddingHorizontal: 28, paddingTop: 28, paddingBottom: 28 },
   heading: { color: "#302c25", fontFamily: "Georgia", fontSize: 38, lineHeight: 44 },
+  detailHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
+  warningBox: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#c99a7c", backgroundColor: "#f1e2d2" },
+  warningText: { flex: 1, color: "#8b452f", fontSize: 11, fontWeight: "600" },
   scientific: { color: "#82745d", fontFamily: "Georgia", fontStyle: "italic", fontSize: 15, marginTop: 6 },
   selectedSpeciesArt: { width: 160, height: 96, alignSelf: "center", marginTop: 16 },
   speciesDescriptionLabel: { color: "#8a7a60", fontSize: 9, fontWeight: "700", letterSpacing: 1.4, marginTop: 22, marginBottom: 7 },
   speciesDescriptionText: { color: "#5f5749", fontSize: 14, lineHeight: 21 },
   fishstats: {fontSize: 16, color: "#5f5749", padding: 12},
+  lureRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10, borderBottomWidth: 1, borderColor: "#d5c9b2" },
+  lureName: { color: "#39352c", fontSize: 14 },
+  lureCount: { minWidth: 28, color: "#6d6353", fontSize: 13, fontWeight: "700", textAlign: "right", fontVariant: ["tabular-nums"] },
   rule: { height: 1, backgroundColor: "#c8baa0", marginVertical: 24 },
   stats: { flexDirection: "row", alignItems: "center", gap: 30 },
+  speciesSearch: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, marginBottom: 24, borderWidth: 1, borderColor: "#c8baa0", borderRadius: 4, backgroundColor: "#f4ecdb" },
+  speciesSearchInput: { flex: 1, paddingVertical: 9, color: "#39352c", fontSize: 14 },
   statNumber: { color: "#39352c", fontFamily: "Georgia", fontSize: 30 },
   statLabel: { color: "#8a7a60", fontSize: 9, fontWeight: "700", letterSpacing: 1.4, marginTop: 4 },
   statDivider: { height: 38, width: 1, backgroundColor: "#c8baa0" },
   sectionLabel: { color: "#8a7a60", fontSize: 10, fontWeight: "700", letterSpacing: 1.6, marginTop: 38, marginBottom: 12 },
-  filters: { flexDirection: "row", gap: 6, marginBottom: 12 },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 },
   filter: { flexGrow: 1, minHeight: 44, paddingHorizontal: 8, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: "#c8baa0", borderRadius: 4 },
   filterSelected: { backgroundColor: "#5c604b", borderColor: "#5c604b" },
   filterText: { color: "#625b4b", fontSize: 11, fontWeight: "600" },
   filterTextSelected: { color: "#f5eddc" },
   speciesGrid: { flexDirection: "row", flexWrap: "wrap" },
   speciesRow: { width: "33.333%", alignItems: "center", paddingHorizontal: 3, paddingVertical: 12, borderBottomWidth: 1, borderColor: "#d5c9b2" },
-  speciesName: { color: "#39352c", fontFamily: "Georgia", fontSize: 13, textAlign: "center", minHeight: 34, marginTop: 4 },
+  speciesNameRow: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 2 },
+  speciesName: { flexShrink: 1, color: "#39352c", fontFamily: "Georgia", fontSize: 13, textAlign: "center", minHeight: 34, marginTop: 4 },
+  speciesCatchCount: { marginTop: 3, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: "#ded2ba", color: "#6d6353", fontSize: 9, textAlign: "center", overflow: "hidden" },
   speciesStatus: { color: "#82745d", fontSize: 10, textAlign: "center", marginTop: 2 },
   speciesArt: { width: 82, height: 64, alignItems: "center", justifyContent: "center" },
   fishImage: { width: 82, height: 64 },

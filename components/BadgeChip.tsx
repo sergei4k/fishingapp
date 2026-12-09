@@ -37,7 +37,7 @@ export default function BadgeChip({ badges, language = "ru", iconOnly = false }:
         })}
       </View>
 
-      <Modal transparent visible={!!badge} animationType="fade" onRequestClose={() => setSelectedBadge(null)}>
+      <Modal transparent presentationStyle="overFullScreen" visible={!!badge} animationType="fade" onRequestClose={() => setSelectedBadge(null)}>
         <Pressable style={styles.backdrop} onPress={() => setSelectedBadge(null)}>
           <Pressable style={styles.dialog} onPress={() => undefined} accessibilityViewIsModal>
             {badge ? (

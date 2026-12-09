@@ -82,6 +82,19 @@ test("shows every selected photo and allows removing each one before continuing"
   assert.match(source, /accessibilityLabel=\{language === "ru" \? "Удалить фото" : "Remove photo"\}/);
 });
 
+test("lets users remove the selected gear item", () => {
+  assert.match(source, /onPress=\{\(\) => setSelectedGear\(null\)\}/);
+  assert.match(source, /Remove selected gear|Удалить выбранную снасть/);
+});
+
+test("new catches are public by default and can be made fully private", () => {
+  assert.match(source, /const \[isPublic, setIsPublic\] = useState\(true\)/);
+  assert.match(source, /formData\.append\('is_public', String\(isPublic\)\)/);
+  assert.match(source, /isPublic,\s*pendingSync:/);
+  assert.match(source, /Make this catch private|Сделать улов приватным/);
+  assert.doesNotMatch(source, /Show location on map|Показывать место на карте/);
+});
+
 test("lets each trip photo keep its own catch details", () => {
   assert.match(source, /const \[activePhotoIndex, setActivePhotoIndex\] = useState\(0\)/);
   assert.match(source, /const \[photoCatches, setPhotoCatches\] = useState<PhotoCatchDetails\[\]>\(\[\]\)/);

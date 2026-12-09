@@ -58,6 +58,7 @@ type Props = {
 type MessageRowProps = {
   item: ChatMessage;
   currentUserId?: string;
+  avatarUrl?: string | null;
   ru: boolean;
   onReply: (message: ChatMessage) => void;
   onActions: (message: ChatMessage) => void;
@@ -85,6 +86,7 @@ async function prepareChatPhoto(uri: string): Promise<string> {
 const MessageRow = React.memo(function MessageRow({
   item,
   currentUserId,
+  avatarUrl,
   ru,
   onReply,
   onActions,
@@ -117,6 +119,13 @@ const MessageRow = React.memo(function MessageRow({
       )}
     >
       <View style={[styles.messageRow, mine && styles.messageRowMine]}>
+        <View style={styles.messageAvatar}>
+          {avatarUrl ? (
+            <ExpoImage source={{ uri: avatarUrl }} contentFit="cover" style={styles.messageAvatarImage} />
+          ) : (
+            <Ionicons name="person" size={16} color="#94a3b8" />
+          )}
+        </View>
         <TouchableOpacity
           activeOpacity={0.78}
           onLongPress={item._pending ? undefined : () => onActions(item)}
@@ -179,6 +188,7 @@ export default function GroupModal({ group, currentUserId, language, onClose, on
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messageAvatars, setMessageAvatars] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [messagesUnavailable, setMessagesUnavailable] = useState(false);
@@ -215,6 +225,30 @@ export default function GroupModal({ group, currentUserId, language, onClose, on
   const hasPendingRequest = myMemberRecord?.status === "pending";
   const isMuted = !!myMemberRecord?.muted;
   const blockedUserIdSet = useMemo(() => new Set(blockedUserIds), [blockedUserIds]);
+  const messageAuthorIds = [...new Set(messages.map((message) => message.user_id).filter(Boolean))].sort().join(",");
+
+  useEffect(() => {
+    if (!messageAuthorIds) return;
+    let active = true;
+    const ids = messageAuthorIds.split(",");
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50));
+    Promise.all(batches.map((batch) => pb.collection("users").getFullList({
+      filter: batch.map((id) => pb.filter("id = {:id}", { id })).join(" || "),
+      fields: "id,avatar",
+      requestKey: null,
+    }))).then((results) => {
+      if (!active) return;
+      const avatars: Record<string, string | null> = {};
+      for (const user of results.flat()) {
+        avatars[user.id] = user.avatar
+          ? `${pb.baseURL}/api/files/_pb_users_auth_/${user.id}/${user.avatar}?thumb=120x120`
+          : null;
+      }
+      setMessageAvatars(avatars);
+    }).catch((error) => console.warn("GroupModal message avatar fetch error:", error));
+    return () => { active = false; };
+  }, [messageAuthorIds]);
 
   const avatarUrl = editAvatarUri
     ?? (liveGroup.avatar ? `${pb.baseURL}/api/files/groups/${liveGroup.id}/${liveGroup.avatar}?thumb=300x300` : null);
@@ -831,13 +865,14 @@ export default function GroupModal({ group, currentUserId, language, onClose, on
     <MessageRow
       item={item}
       currentUserId={currentUserId}
+      avatarUrl={messageAvatars[item.user_id]}
       ru={ru}
       onReply={handleReplyToMessage}
       onActions={handleMessageActions}
       onOpenFullscreen={openFullscreen}
       getImageUrl={messageImageUrl}
     />
-  ), [currentUserId, handleMessageActions, handleReplyToMessage, messageImageUrl, openFullscreen, ru]);
+  ), [currentUserId, handleMessageActions, handleReplyToMessage, messageAvatars, messageImageUrl, openFullscreen, ru]);
 
   const messagesHeader = useMemo(() => (
     <View>
@@ -1007,7 +1042,7 @@ export default function GroupModal({ group, currentUserId, language, onClose, on
         )}
       </KeyboardAvoidingView>
 
-      <Modal visible={!!fullscreenImage} transparent animationType="fade" onRequestClose={() => setFullscreenImage(null)}>
+      <Modal visible={!!fullscreenImage} transparent presentationStyle="overFullScreen" animationType="fade" onRequestClose={() => setFullscreenImage(null)}>
         <TouchableOpacity activeOpacity={1} style={styles.fullscreenBackdrop} onPress={() => setFullscreenImage(null)}>
           {fullscreenImage ? (
             <ExpoImage source={{ uri: fullscreenImage }} contentFit="contain" style={styles.fullscreenImage} />
@@ -1018,7 +1053,7 @@ export default function GroupModal({ group, currentUserId, language, onClose, on
         </TouchableOpacity>
       </Modal>
 
-      <Modal visible={settingsVisible} transparent animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
+      <Modal visible={settingsVisible} transparent presentationStyle="overFullScreen" animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
         <TouchableOpacity activeOpacity={1} style={styles.settingsBackdrop} onPress={() => setSettingsVisible(false)}>
           <TouchableOpacity
             activeOpacity={1}
@@ -1220,8 +1255,10 @@ const styles = StyleSheet.create({
   approveBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: theme.colors.primaryDark, alignItems: "center", justifyContent: "center" },
   rejectBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#1e293b", alignItems: "center", justifyContent: "center" },
   messagesList: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16 },
-  messageRow: { flexDirection: "row", marginBottom: 8 },
-  messageRowMine: { justifyContent: "flex-end" },
+  messageRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, marginBottom: 8 },
+  messageRowMine: { flexDirection: "row-reverse" },
+  messageAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#1e293b", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  messageAvatarImage: { width: 28, height: 28 },
   swipeReplyAction: {
     width: 84,
     alignItems: "center",

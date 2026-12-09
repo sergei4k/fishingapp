@@ -30,7 +30,7 @@ export default {
   expo: {
     name: "StrikeFeed",
     slug: "fishingapp",
-    version: "1.4.3",
+    version: "1.4.4",
     description: "Track and share your fishing catches with location, photos, and details",
     orientation: "portrait",
     icon: "./assets/images/app-icon.png",
@@ -51,12 +51,12 @@ export default {
         "CAMERA"
       ],
       package: "com.strikefeed.myapp",
-      versionCode: 35,
+      versionCode: 36,
       privacy: "https://sergei4k.github.io/fishingapp/privacy-policy.html"
     },
     ios: {
       bundleIdentifier: "com.strikefeed.myapp",
-      buildNumber: "8",
+      buildNumber: "9",
       usesAppleSignIn: true,
       entitlements: {
         "aps-environment": "production"

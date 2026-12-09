@@ -3,6 +3,7 @@ import { theme } from '../../lib/theme';
 import Toast from "react-native-toast-message";
 import { useAuth, useRequireAuth } from "@/lib/auth";
 import { pb, isNetworkError } from "@/lib/pocketbase";
+import { MAIN_CHAT_ID, pinMainChat } from "@/lib/mainChat";
 import { formatCatchDate } from "@/lib/dateFormat";
 import { getGearLabel } from "@/lib/gear";
 import gearPhotos from "@/lib/gearPhotos";
@@ -769,6 +770,7 @@ export default function Social() {
     else setLoadingMoreDiscover(true);
     try {
       const result = await pb.collection("catches").getList(page, PAGE_SIZE, {
+        filter: "is_public = true",
         sort: "-created_at",
         requestKey: null,
       });
@@ -961,6 +963,7 @@ export default function Social() {
 
       if (e.action === "create") {
         const created = e.record;
+        if (created.is_public !== true) return;
         if (blockedUserIdSet.has(created.user_id)) return;
 
         void enrichCatches([created], user?.id).then(([item]) => {
@@ -977,6 +980,14 @@ export default function Social() {
 
       if (e.action === "update") {
         const updated = e.record;
+        if (updated.is_public === false) {
+          const remove = (items: CatchItem[]) => items.filter((c) => c.id !== catchId);
+          setDiscoverItems(remove);
+          setFeedItems(remove);
+          setUserCatches(remove);
+          setDetailCatch((curr) => (curr?.id === catchId ? null : curr));
+          return;
+        }
         const patch = (items: CatchItem[]) =>
           items.map((c) => (c.id === catchId ? { ...c, ...updated, gear: updated.gear ?? updated.gear_id ?? updated.gearId ?? c.gear } : c));
         setDiscoverItems(patch);
@@ -1218,7 +1229,7 @@ export default function Social() {
       }
       const filterStr = visibleFollows.map((f) => `user_id = "${f.following_id}"`).join(" || ");
       const result = await pb.collection("catches").getList(page, PAGE_SIZE, {
-        filter: `(${filterStr})`,
+        filter: `(${filterStr}) && is_public = true`,
         sort: "-created_at",
         requestKey: null,
       });
@@ -1276,7 +1287,12 @@ export default function Social() {
         sort: "-updated",
         requestKey: null,
       });
-      setGroups(result.items);
+      const items = result.items;
+      if (!items.some((group) => group.id === MAIN_CHAT_ID)) {
+        const mainChat = await pb.collection("groups").getOne(MAIN_CHAT_ID, { requestKey: null }).catch(() => null);
+        if (mainChat) items.push(mainChat);
+      }
+      setGroups(pinMainChat(items));
     } catch (e) {
       console.warn("load groups error:", e);
     } finally {
@@ -1310,7 +1326,7 @@ export default function Social() {
       setCreateGroupVisible(false);
       setNewGroupName("");
       setNewGroupDesc("");
-      setGroups((prev) => [group, ...prev]);
+      setGroups((prev) => pinMainChat([group, ...prev]));
       setSelectedGroup(group);
       posthog?.capture("group_created");
     } catch (e) {
@@ -1993,7 +2009,7 @@ export default function Social() {
             keyExtractor={(i) => i.id}
             contentContainerStyle={styles.groupListContent}
             refreshControl={<RefreshControl refreshing={refreshingGroups} onRefresh={refreshGroups} tintColor="#ffffff" />}
-            ListHeaderComponent={
+            ListFooterComponent={
               <View style={styles.groupTabHeader}>
                 {createGroupVisible ? (
                   <View style={styles.createGroupInline}>
@@ -2087,7 +2103,7 @@ export default function Social() {
         <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
           <FlatList
             data={loadingUserCatches ? [] : userCatches}
-            numColumns={2}
+            numColumns={3}
             keyExtractor={(i) => i.id}
             renderItem={({ item }) => (
               <TouchableOpacity style={styles.userCatchGridItem} onPress={() => openUserCatchDetail(item)} activeOpacity={0.5}>
@@ -2316,6 +2332,7 @@ export default function Social() {
           <Modal
             visible={profileMenuVisible && !!selectedUser && selectedUser.id !== user?.id}
             transparent
+            presentationStyle="overFullScreen"
             animationType="fade"
             statusBarTranslucent
             onRequestClose={() => setProfileMenuVisible(false)}
@@ -2355,11 +2372,10 @@ export default function Social() {
             uri={selectedAvatarUri}
             onClose={() => setAvatarPreviewVisible(false)}
           />
-          {selectedUser && renderCatchDetail()}
         </SafeAreaView>
       </Modal>
 
-      {!selectedUser && renderCatchDetail()}
+      {renderCatchDetail()}
 
       {/* Search fullscreen modal */}
       <Modal visible={searchVisible} animationType="slide" onRequestClose={closeSearch}>
@@ -2470,7 +2486,7 @@ export default function Social() {
       />
 
       {/* Notifications modal */}
-      <Modal visible={notifVisible} animationType="slide" transparent statusBarTranslucent onRequestClose={() => setNotifVisible(false)}>
+      <Modal visible={notifVisible} animationType="slide" transparent presentationStyle="overFullScreen" statusBarTranslucent onRequestClose={() => setNotifVisible(false)}>
         <View style={styles.notifSheetContainer}>
           <View style={styles.notifSheet}>
             <View style={styles.notifSheetHeader}>
@@ -2683,9 +2699,9 @@ const styles = StyleSheet.create({
   userCatchGridRow: { gap: 1, marginBottom: 1, paddingHorizontal: 1 },
   userCatchGridItem: { flex: 1, minWidth: 0, overflow: "hidden", backgroundColor: theme.colors.surface },
   userCatchGridPhoto: { width: "100%", aspectRatio: 1 },
-  userCatchGridOverlay: { position: "absolute", left: 0, right: 105, bottom: 0, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 9, borderTopRightRadius: 12, backgroundColor: "rgba(7, 24, 40, 0.66)" },
-  userCatchGridMetaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 },
-  userCatchGridDate: { color: "#cbd5e1", fontSize: 11 },
+  userCatchGridOverlay: { position: "absolute", left: 0, bottom: 0, paddingHorizontal: 5, paddingVertical: 3, borderTopRightRadius: 8, backgroundColor: "rgba(7, 24, 40, 0.72)" },
+  userCatchGridMetaRow: { flexDirection: "row", alignItems: "center" },
+  userCatchGridDate: { color: "#ffffff", fontSize: 9, fontWeight: "600" },
 
   // Comments sheet
   sheetOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },

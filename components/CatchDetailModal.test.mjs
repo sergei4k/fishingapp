@@ -4,21 +4,29 @@ import test from "node:test";
 
 const source = readFileSync(new URL("./CatchDetailModal.tsx", import.meta.url), "utf8");
 
+test("catch detail photos fit inside the photo frame without cropping", () => {
+  const catchPhotoSource = source.slice(source.indexOf("function CatchPhoto"), source.indexOf("\n}\n", source.indexOf("function CatchPhoto")));
+  assert.match(catchPhotoSource, /contentFit="contain"/);
+  assert.match(source, /photoAspectRatios\[i\]\s*\?\s*SCREEN_WIDTH\s*\/\s*photoAspectRatios\[i\]\s*:\s*280/);
+});
+
 test("a single tap on a catch photo opens a fullscreen viewer", () => {
   assert.match(source, /const \[fullscreenPhoto, setFullscreenPhoto\] = useState<string \| null>\(null\);/);
   assert.match(source, /photoTapTimeout\.current = setTimeout\(\(\) => \{\s*photoTapTimeout\.current = null;\s*setFullscreenPhoto\(uri\);\s*\}, 250\);/);
   assert.match(source, /<Pressable onPress=\{\(\) => handlePhotoTap\(uri\)\}/);
-  assert.match(source, /<Modal visible=\{!!fullscreenPhoto\} transparent animationType="fade"/);
+  assert.match(source, /<Modal visible=\{!!fullscreenPhoto\} transparent presentationStyle="overFullScreen" animationType="fade"/);
 });
 
-test("a double tap on a catch photo toggles its like", () => {
-  assert.match(source, /if \(photoTapTimeout\.current\) \{\s*clearTimeout\(photoTapTimeout\.current\);\s*photoTapTimeout\.current = null;\s*toggleLike\(\);\s*return;\s*\}/);
+test("a double tap replays the like animation without unliking an already-liked catch", () => {
+  assert.match(source, /if \(photoTapTimeout\.current\) \{\s*clearTimeout\(photoTapTimeout\.current\);\s*photoTapTimeout\.current = null;\s*if \(isLiked\) animatePhotoLike\(\); else if \(requireAuth\(\)\) \{\s*animatePhotoLike\(\);\s*void createLike\(\);\s*\}\s*return;\s*\}/);
+  assert.match(source, /const animatePhotoLike = \(\) =>/);
+  assert.match(source, /styles\.photoLikeOverlay/);
   assert.match(source, /<TouchableOpacity style=\{styles\.likeBtn\} onPress=\{toggleLike\}>/);
 });
 
 test("show on map lets the parent dismiss its overlays before navigation", () => {
   assert.match(source, /onShowOnMap\?: \(\) => void/);
-  assert.match(source, /onShowOnMap\?\.\(\);\s*onClose\(\);\s*InteractionManager\.runAfterInteractions\(\(\) => \{\s*router\.push/);
+  assert.match(source, /onShowOnMap\?\.\(\);\s*onClose\(\);\s*requestIdleCallback\(\(\) => \{\s*router\.push/);
 });
 
 test("catch date is right-aligned in the author row", () => {
@@ -58,6 +66,14 @@ test("owners can choose a new catch location from the edit map", () => {
   assert.match(source, /const \[editLocation, setEditLocation\] = useState<\{ lat: number; lon: number \} \| null>\(null\);/);
   assert.match(source, /<MapboxGL\.MapView/);
   assert.match(source, /location: editLocation/);
+});
+
+test("catch privacy is editable and saved with the catch", () => {
+  assert.match(source, /const \[editIsPublic, setEditIsPublic\] = useState\(true\)/);
+  assert.match(source, /isPublic: editIsPublic/);
+  assert.match(source, /Make this catch private|Сделать улов приватным/);
+  assert.match(source, /Only you can see this catch|Этот улов видите только вы/);
+  assert.doesNotMatch(source, /Show location on map|Показывать место на карте/);
 });
 
 test("the active carousel photo shows its own catch details", () => {
